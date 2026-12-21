@@ -45,7 +45,7 @@ export async function copyReport() {
     if (!live) return;
     const info = live.system_info;
     const lines = [
-        `System Radar raporu, ${new Date().toLocaleDateString("tr-TR")} ${clockSec(Date.now() / 1000)}`,
+        `System Radar ${document.documentElement.dataset.version} raporu, ${new Date().toLocaleDateString("tr-TR")} ${clockSec(Date.now() / 1000)}`,
         "",
         `İşletim sistemi: ${info.os_name} ${info.os_release} (${info.os_version})`,
         `İşlemci: ${info.cpu_model}, ${info.physical_cores} çekirdek / ${info.logical_cores} iş parçacığı`,

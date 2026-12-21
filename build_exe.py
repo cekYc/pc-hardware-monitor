@@ -20,6 +20,7 @@ def build_application():
         '--noconsole',                    # Konsol CMD penceresi gösterme (sadece arka planda ve Tray saat ikonuyla yaşa)
         '--add-data=templates;templates', # Şablon html dosyalarını ekle
         '--add-data=static;static',       # CSS ve JS varlıklarını ekle
+        '--icon=static/icon.ico',
         '--hidden-import=wmi',
         '--hidden-import=pynvml',
         '--hidden-import=GPUtil',

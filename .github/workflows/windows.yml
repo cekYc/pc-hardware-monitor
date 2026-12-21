@@ -1,5 +1,7 @@
 name: Windows
 
+# Her gönderimde testleri çalıştırır, .exe'yi derler ve derlenen dosyayı gerçekten açıp dener.
+# "v6.0" gibi bir etiket gönderildiğinde, hepsi geçerse aynı dosyayı sürüm olarak yayımlar.
 on:
   push:
     branches: ["**"]
@@ -9,16 +11,55 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python probe.py
+
+      - name: Etiket ile sürüm numarası aynı mı
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "v$(python -c 'from backend.version import VERSION; print(VERSION)')" = "$GITHUB_REF_NAME"
+
+      - run: pip install -r requirements.txt playwright
+      - run: python test_engine.py
+      - run: python build_exe.py
+      - run: python test_exe.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekranlar
+          path: screens/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIOps_System_Radar
+          path: dist/AIOps_System_Radar.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: AIOps_System_Radar
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" AIOps_System_Radar.exe \
+            --verify-tag \
+            --title "AIOps System Radar $GITHUB_REF_NAME" \
+            --notes-file "docs/surumler/$GITHUB_REF_NAME.md"

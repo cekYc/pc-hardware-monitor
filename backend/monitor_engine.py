@@ -10,6 +10,8 @@ from backend.ai_checkup import TEMP_ATTENTION, TEMP_CRITICAL
 from backend.app_catalog import describe, label_of
 from backend.formatting import tr_duration, tr_memory, tr_number
 from backend.local_storage import storage_engine
+from backend.thermal import CpuTemperatureReader, connections as wmi_connections
+from backend.thread_counts import thread_counts
 from backend.user_settings import user_settings
 
 try:
@@ -37,17 +39,6 @@ try:
     HAS_PYNVML = True
 except Exception:
     HAS_PYNVML = False
-
-try:
-    import wmi
-    wmi_client = wmi.WMI()
-    try:
-        wmi_root = wmi.WMI(namespace="root\\wmi")
-    except Exception:
-        wmi_root = None
-except Exception:
-    wmi_client = None
-    wmi_root = None
 
 class SystemMonitorEngine:
     """
@@ -83,6 +74,7 @@ class SystemMonitorEngine:
         # Thermal (°C) & Game Autopilot states
         self.cached_thermal = {"cpu_temp_c": 0.0, "cpu_estimated": False, "gpu_temp_c": 0.0}
         self.last_thermal_check_time = 0.0
+        self.cpu_temperature = CpuTemperatureReader()
         self.last_heat_log_time = 0.0
         self.autopilot_enabled = user_settings.get("autopilot")
         self.extra_games = {name.lower() for name in user_settings.get("extra_games")}
@@ -192,9 +184,9 @@ class SystemMonitorEngine:
                     self.gpu_unsupported_gputil = True
             except Exception:
                 self.gpu_unsupported_gputil = True
-        elif wmi_client:
+        if not info['gpu_model'] and wmi_connections:
             try:
-                for gpu in wmi_client.Win32_VideoController():
+                for gpu in wmi_connections.query("root\\cimv2", "Win32_VideoController"):
                     if gpu.Name and ("NVIDIA" in gpu.Name or "AMD" in gpu.Name or "Intel" in gpu.Name):
                         info['gpu_model'] = gpu.Name
                         break
@@ -458,13 +450,14 @@ class SystemMonitorEngine:
             own_cpu, own_memory = 0.0, 0.0
             try:
                 own_pids = self.own_pids()
-                for p in psutil.process_iter(['pid', 'name', 'cpu_percent', 'memory_info', 'num_threads', 'status']):
+                threads_by_pid = thread_counts()
+                for p in psutil.process_iter(['pid', 'name', 'cpu_percent', 'memory_info']):
                     try:
                         info = p.info
                         if info['pid'] == 0:
                             continue  # "System Idle Process" boşta geçen süreyi gösterir, bir uygulama değildir
                         p_name = info['name'] or f"PID {info['pid']}"
-                        p_threads = info['num_threads'] or 0
+                        p_threads = threads_by_pid.get(info['pid'], 0)
                         t_threads += p_threads
                         
                         mem_mb = round(info['memory_info'].rss / (1024 * 1024), 1) if info.get('memory_info') else 0.0
@@ -484,7 +477,6 @@ class SystemMonitorEngine:
                                 'cpu_raw': normalized_cpu,
                                 'memory_raw': mem_mb,
                                 'threads': p_threads,
-                                'status': str(info.get('status') or 'running'),
                                 'count': 1,
                                 'own': info['pid'] in own_pids
                             }
@@ -508,7 +500,6 @@ class SystemMonitorEngine:
                         'cpu': round(item['cpu_raw'], 1),
                         'memory_mb': round(item['memory_raw'], 1),
                         'threads': item['threads'],
-                        'status': item['status'],
                         'is_game': self._is_game(item['name']),
                         **about
                     })
@@ -526,38 +517,14 @@ class SystemMonitorEngine:
         thermal = self.cached_thermal
         if now - self.last_thermal_check_time > 10.0:
             self.last_thermal_check_time = now
-            cpu_c = 0.0
-            try:
-                if wmi_root:
-                    for tz in wmi_root.MSAcpi_ThermalZoneTemperature():
-                        if tz.CurrentTemperature:
-                            val_k = float(tz.CurrentTemperature)
-                            if val_k > 2000:
-                                cpu_c = round((val_k / 10.0) - 273.15, 1)
-                                break
-                if cpu_c <= 0.0 and wmi_client:
-                    for tz in wmi_client.Win32_PerfFormattedData_Counters_ThermalZoneInformation():
-                        val = tz.HighPrecisionTemperature or tz.Temperature
-                        if val:
-                            temp = float(val)
-                            if temp > 2000:
-                                cpu_c = round((temp / 10.0) - 273.15, 1)
-                            elif temp > 200:
-                                cpu_c = round(temp - 273.15, 1)
-                            else:
-                                cpu_c = round(temp, 1)
-                            if 20.0 <= cpu_c <= 110.0:
-                                break
-            except Exception:
-                pass
-            
+            cpu_c = self.cpu_temperature.read() or 0.0
             gpu_c = float(gpu_temp) if gpu_temp else 0.0
             
             # Windows/BIOS işlemci sıcaklığını vermiyorsa (özellikle dizüstülerde ortak soğutucu nedeniyle)
             # ekran kartı sıcaklığından yaklaşık bir değer üretilir. Bu değer her yerde "tahmini" olarak
             # işaretlenir ve uyarı üretmek için kullanılmaz.
             cpu_estimated = False
-            if not 0.0 < cpu_c <= 115.0:
+            if not cpu_c:
                 cpu_estimated = gpu_c > 25.0
                 cpu_c = round(max(38.0, gpu_c - 2.5 + (cpu_total * 0.15)), 1) if cpu_estimated else 0.0
 

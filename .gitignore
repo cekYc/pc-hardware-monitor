@@ -17,3 +17,4 @@ env/
 
 backend/settings.json
 backend/settings.json.tmp
+screens/

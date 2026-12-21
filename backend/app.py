@@ -12,6 +12,7 @@ from backend.monitor_engine import cpu_optimizer, monitor_engine, ping_optimizer
 from backend.ram_booster import ram_booster
 from backend.startup_manager import startup_manager
 from backend.user_settings import user_settings
+from backend.version import VERSION
 
 # Windows bu türleri kayıt defterinden okur; bazı bilgisayarlarda .js "text/plain" olarak
 # kayıtlıdır ve tarayıcı modülleri çalıştırmayı reddeder.
@@ -50,7 +51,7 @@ def allow_only_this_app():
 
 @app.route('/')
 def index():
-    return render_template('dashboard.html', theme=user_settings.get('theme'))
+    return render_template('dashboard.html', theme=user_settings.get('theme'), version=VERSION)
 
 
 # ---------- Canlı durum ve geçmiş ----------

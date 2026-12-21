@@ -2,6 +2,7 @@ import time
 import sys
 import os
 import tempfile
+import threading
 
 # Testler gerçek geçmişe ve ayarlara dokunmasın (backend modüllerinden önce ayarlanmalı)
 os.environ["SYSTEM_RADAR_DATA_DIR"] = tempfile.mkdtemp(prefix="system_radar_test_")
@@ -139,6 +140,41 @@ def run_tests():
     assert client.get('/api/events').json['events'][0]['title'] == 'Deneme uyarısı'
     assert client.delete('/api/events', json={}).json['events'] == []
     print("   [OK] Ayarlar, gunluk ve koruma kurallari calisiyor.")
+
+    # Test 8: Islemci sicakligi
+    print("\n[*] TEST 8: Islemci sicakligi okuma kurallari...")
+    from backend import thermal
+    readings = iter([{'a': 27.8, 'b': 51.0}, {'a': 27.8, 'b': 53.4}, {'a': 27.8, 'b': 52.0, 'c': 4000.0}])
+    reader = thermal.CpuTemperatureReader(sources=[lambda: next(readings)])
+    assert reader.read() is None, "Tek okumayla sensore guvenilmemeli!"
+    assert reader.read() == 53.4, "Degisen isi bolgesi okunmali, sabit kalan elenmeli!"
+    assert reader.read() == 52.0, "Makul aralik disindaki deger elenmeli!"
+    broken = thermal.CpuTemperatureReader(sources=[lambda: {}])
+    for _ in range(thermal.MAX_FAILURES):
+        assert broken.read() is None
+    assert not broken.failures, "Desteklenmeyen kaynak birakilmali!"
+    if thermal.connections:
+        # Olcumler arka plan is parcaciginda yapilir; WMI orada da calismali
+        answers = []
+        worker = threading.Thread(target=lambda: answers.append(
+            thermal.connections.query("root\\cimv2", "Win32_OperatingSystem")[0].Caption))
+        worker.start()
+        worker.join()
+        assert answers, "WMI olcum is parcaciginda calismiyor!"
+        print(f"   [OK] WMI arka planda yanit verdi: {answers[0]}")
+    print("   [OK] Yalnizca degistigi gorulen sensorlere guveniliyor.")
+
+    # Test 9: Surec taramasi
+    print("\n[*] TEST 9: Surec taramasinin suresi...")
+    from backend.thread_counts import thread_counts
+    assert thread_counts()[os.getpid()] >= 1, "Is parcacigi sayisi okunamadi!"
+    durations = []
+    for _ in range(3):
+        monitor_engine.last_proc_check_time = 0.0
+        start_time = time.time()
+        monitor_engine.collect_all_metrics()
+        durations.append((time.time() - start_time) * 1000)
+    print(f"   [OK] Tam tarama: {sorted(durations)[1]:.0f} ms ({len(monitor_engine.cached_procs)} uygulama)")
 
     print("="*65)
     print(" [SUCCESS] TUM DOGRULAMA TESTLERI %100 BASARIYLA GECILDI! SYSTEM READY")

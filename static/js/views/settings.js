@@ -34,6 +34,7 @@ export function settingsView() {
         if (!live) return;
         const info = live.system_info;
         const entries = [
+            ["System Radar", `Sürüm ${document.documentElement.dataset.version}`],
             ["İşletim sistemi", `${info.os_name} ${info.os_release} (${info.os_version})`],
             ["Bilgisayar adı", info.hostname],
             ["İşlemci", `${info.cpu_model}, ${num(info.physical_cores)} çekirdek, ${num(info.logical_cores)} iş parçacığı`],
