@@ -1,10 +1,11 @@
 """
 Derlenmiş dist/AIOps_System_Radar.exe dosyasını gerçekten açıp dener (yönetici izniyle, Windows'ta):
 
-    pip install playwright
+    pip install websocket-client
     python build_exe.py
     python test_exe.py
 """
+import base64
 import json
 import os
 import subprocess
@@ -14,8 +15,8 @@ import time
 import urllib.request
 
 import psutil
+import websocket
 from PIL import ImageGrab
-from playwright.sync_api import sync_playwright
 
 EXE = os.path.abspath(os.path.join("dist", "AIOps_System_Radar.exe"))
 API = "http://127.0.0.1:5000"
@@ -65,31 +66,71 @@ def describe_failure():
     names = [f"{c.name()}<-{p.pid}" for p in psutil.process_iter(["name"]) if p.info["name"] == os.path.basename(EXE)
              for c in p.children()]
     report("Alt süreçler", ", ".join(names) or "yok")
+    try:
+        report("Sayfalar", "; ".join(f"{t['type']} {t['url']} {t['title']}" for t in targets()) or "yok")
+    except OSError as e:
+        report("Sayfalar", f"port kapalı: {e}")
     os.makedirs("screens", exist_ok=True)
     ImageGrab.grab().save(os.path.join("screens", "masaustu.png"))
 
 
+class Page:
+    """
+    Penceredeki sayfaya hata ayıklama portundan bağlanan küçük istemci. pywebview pencereyi
+    gizli modda açtığı için Playwright gibi araçlar bu sayfayı listelemez.
+    """
+
+    def __init__(self, target):
+        self.socket = websocket.create_connection(target["webSocketDebuggerUrl"], suppress_origin=True, timeout=20)
+        self.last_id = 0
+        self.errors = []
+
+    def send(self, method, **params):
+        self.last_id += 1
+        self.socket.send(json.dumps({"id": self.last_id, "method": method, "params": params}))
+        while True:
+            message = json.loads(self.socket.recv())
+            if message.get("id") == self.last_id:
+                assert "error" not in message, message
+                return message["result"]
+            if message.get("method") == "Runtime.exceptionThrown":
+                self.errors.append(message["params"]["exceptionDetails"].get("exception", {}).get("description", "?"))
+            elif message.get("method") == "Log.entryAdded" and message["params"]["entry"]["level"] == "error":
+                self.errors.append(message["params"]["entry"]["text"])
+
+    def js(self, expression):
+        result = self.send("Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True)
+        assert "exceptionDetails" not in result, result
+        return result["result"].get("value")
+
+    def screenshot(self, path):
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(self.send("Page.captureScreenshot")["data"]))
+
+
+def targets():
+    with urllib.request.urlopen(f"http://127.0.0.1:{DEBUG_PORT}/json/list", timeout=5) as response:
+        return json.load(response)
+
+
 def check_window(live):
-    with sync_playwright() as p:
-        browser = wait_for("WebView2 penceresi", lambda: p.chromium.connect_over_cdp(f"http://127.0.0.1:{DEBUG_PORT}"))
-        page = wait_for("Panel sayfası", lambda: next(
-            (pg for ctx in browser.contexts for pg in ctx.pages if "5000" in pg.url), None))
-        errors = []
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-        page.reload()
-        page.wait_for_selector(".track-value strong")
-        heading = page.inner_text("h1")
-        assert page.evaluate("document.fonts.check('16px Archivo')"), "Yazı tipi yüklenmedi"
-        os.makedirs("screens", exist_ok=True)
-        for name in ("genel", "uygulamalar", "oyun", "gunluk", "ayarlar"):
-            page.click(f".nav a[data-view={name}]")
-            page.wait_for_timeout(700)
-            assert page.inner_text("h1"), f"{name} sayfası boş"
-            page.screenshot(path=os.path.join("screens", f"{name}.png"))
-        assert live["system_info"]["cpu_model"] in page.inner_text(".specs")
-        assert not errors, f"Sayfada hata: {errors}"
-        report("Pencere", f"WebView2 açıldı, başlık: {heading}")
+    page = Page(wait_for("Panel sayfası", lambda: next((t for t in targets() if ":5000" in t["url"]), None)))
+    page.send("Runtime.enable")
+    page.send("Log.enable")
+    page.send("Page.reload")
+    time.sleep(1)
+    wait_for("İlk çizim", lambda: page.js("document.querySelector('.track-value strong')?.textContent"))
+    heading = page.js("document.querySelector('h1').innerText")
+    assert page.js("document.fonts.check('16px Archivo')"), "Yazı tipi yüklenmedi"
+    os.makedirs("screens", exist_ok=True)
+    for name in ("genel", "uygulamalar", "oyun", "gunluk", "ayarlar"):
+        page.js(f"document.querySelector('.nav a[data-view={name}]').click()")
+        time.sleep(0.7)
+        assert page.js("document.querySelector('.nav a[aria-current=page]').dataset.view") == name, f"{name} sayfası açılmadı"
+        page.screenshot(os.path.join("screens", f"{name}.png"))
+    assert live["system_info"]["cpu_model"] in page.js("document.querySelector('.specs').innerText")
+    assert not page.errors, f"Sayfada hata: {page.errors}"
+    report("Pencere", f"Panel açıldı, başlık: {heading}, boyut: {page.js('innerWidth + \'x\' + innerHeight')}")
 
 
 def main():
