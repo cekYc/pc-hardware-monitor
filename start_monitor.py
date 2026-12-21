@@ -68,6 +68,11 @@ if __name__ == '__main__':
         import webview
         print("[*] [Masaustu Arayuzu] Native WebView2 Windows pencere motoru canlanıyor...")
         url = "http://localhost:5000"
+
+        # test_exe.py derlenen uygulamanın penceresini bu port üzerinden denetler
+        debug_port = os.environ.get("SYSTEM_RADAR_DEBUG_PORT")
+        if debug_port:
+            webview.settings["REMOTE_DEBUGGING_PORT"] = int(debug_port)
         
         window = webview.create_window(
             "AIOps System Radar",

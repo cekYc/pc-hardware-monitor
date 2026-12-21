@@ -13,6 +13,8 @@ import tempfile
 import time
 import urllib.request
 
+import psutil
+from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
 
 EXE = os.path.abspath(os.path.join("dist", "AIOps_System_Radar.exe"))
@@ -43,8 +45,7 @@ def wait_for(description, check, timeout=60):
 
 
 def start(profile):
-    env = {**os.environ, "LOCALAPPDATA": profile,
-           "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={DEBUG_PORT}"}
+    env = {**os.environ, "SYSTEM_RADAR_DATA_DIR": profile, "SYSTEM_RADAR_DEBUG_PORT": str(DEBUG_PORT)}
     subprocess.Popen([EXE], env=env)
     return wait_for("İlk ölçüm", lambda: call("/api/state")["live"])
 
@@ -57,6 +58,15 @@ def stop():
 def report(title, text):
     # GitHub Actions'ta iş özetinde görünür, yerelde düz satır olarak okunur
     print(f"::notice title={title}::{text}" if os.environ.get("GITHUB_ACTIONS") else f"[{title}] {text}", flush=True)
+
+
+def describe_failure():
+    """Pencere açılmadıysa nedenini anlamaya yarayan bilgiler: alt süreçler ve masaüstü görüntüsü."""
+    names = [f"{c.name()}<-{p.pid}" for p in psutil.process_iter(["name"]) if p.info["name"] == os.path.basename(EXE)
+             for c in p.children()]
+    report("Alt süreçler", ", ".join(names) or "yok")
+    os.makedirs("screens", exist_ok=True)
+    ImageGrab.grab().save(os.path.join("screens", "masaustu.png"))
 
 
 def check_window(live):
@@ -93,7 +103,11 @@ def main():
             assert "Family" not in info["cpu_model"], f"İşlemci adı okunamadı: {info['cpu_model']}"
             report("Donanım", f"{info['os_name']} {info['os_release']}, {info['cpu_model']}, ekran kartı: {info['gpu_model'] or 'yok'}, "
                               f"{len(live['disk']['partitions'])} disk, sıcaklık: {live['thermal']}")
-            check_window(live)
+            try:
+                check_window(live)
+            except Exception:
+                describe_failure()
+                raise
 
             cleaned = call("/api/memory/clean", {})
             assert cleaned["apps"] > 0, "Bellek boşaltma hiçbir sürece ulaşamadı"
