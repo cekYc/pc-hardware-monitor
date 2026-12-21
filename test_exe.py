@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 import psutil
@@ -27,8 +28,11 @@ def call(path, body=None):
     request = urllib.request.Request(API + path, method="GET" if body is None else "POST",
                                      data=None if body is None else json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as e:
+        raise AssertionError(f"{path} {body}: {e.code} {e.read().decode(errors='replace')[:300]}") from e
 
 
 def wait_for(description, check, timeout=60):
@@ -152,7 +156,9 @@ def main():
 
             cleaned = call("/api/memory/clean", {})
             assert cleaned["apps"] > 0, "Bellek boşaltma hiçbir sürece ulaşamadı"
-            call("/api/settings", {"theme": "light", "mode": "REALTIME", "startup": False})
+            assert call("/api/settings", {"startup": True})["startup"], "Windows ile başlatma açılamadı"
+            assert not call("/api/settings", {"startup": False})["startup"], "Windows ile başlatma kapatılamadı"
+            call("/api/settings", {"theme": "light", "mode": "REALTIME"})
 
             scans = []
             for _ in range(8):

@@ -16,7 +16,7 @@ class StartupManager:
 
     def _get_exe_path(self):
         if getattr(sys, 'frozen', False):
-            return os.path.abspath(sys.executable)
+            return f'"{os.path.abspath(sys.executable)}"'
         else:
             dist_exe = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'dist', 'AIOps_System_Radar.exe'))
             if os.path.exists(dist_exe):
@@ -39,7 +39,8 @@ class StartupManager:
         target = not current if enable is None else enable
         
         try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.reg_path, 0, winreg.KEY_SET_VALUE)
+            # Yeni Windows hesaplarında Run anahtarı henüz oluşmamış olabilir; yoksa oluşturulur
+            key = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, self.reg_path, 0, winreg.KEY_SET_VALUE)
             if target:
                 path = self._get_exe_path()
                 winreg.SetValueEx(key, APP_REG_NAME, 0, winreg.REG_SZ, path)
