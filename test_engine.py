@@ -16,6 +16,7 @@ except Exception:
 root_path = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, root_path)
 
+from backend import monitor_engine as monitor_module
 from backend.monitor_engine import monitor_engine
 from backend.anomaly_detector import anomaly_analyzer
 from backend.local_storage import storage_engine
@@ -163,6 +164,49 @@ def run_tests():
         assert answers, "WMI olcum is parcaciginda calismiyor!"
         print(f"   [OK] WMI arka planda yanit verdi: {answers[0]}")
     print("   [OK] Yalnizca degistigi gorulen sensorlere guveniliyor.")
+
+    # Isi uyarisi: islemcide son 10 saniyenin ortalamasi ve parcaya ozel sinirlar
+    from backend.ai_checkup import overheated_part
+    assert overheated_part({"İşlemci": 93.0, "Ekran kartı": 70.0}) is None, "Tam yukte normal olan sicaklik uyari uretti!"
+    assert overheated_part({"İşlemci": 93.0, "Ekran kartı": 84.0}) == ("Ekran kartı", 84.0, False), "Siniri asan parca bulunamadi!"
+    assert overheated_part({"İşlemci": 101.0, "Ekran kartı": 84.0}) == ("İşlemci", 101.0, True), "Kritik sicaklik atlandi!"
+
+    monitor_engine.stop()  # Test 7 arka plan olcumunu baslatti; sahte okumalari o tuketmesin
+
+    def heat_alerts(readings):
+        """Okumalari 3 saniye arayla olcum koduna verir; gunluge dusen isi uyarilarini doner."""
+        real_reader, real_time = monitor_engine.cpu_temperature, time.time
+        real_gpu = monitor_module.HAS_PYNVML, monitor_module.HAS_GPUTIL
+        monitor_module.HAS_PYNVML = monitor_module.HAS_GPUTIL = False  # Gercek ekran karti sonucu etkilemesin
+        storage_engine.clear_anomalies()
+        monitor_engine.recent_cpu_temps.clear()
+        monitor_engine.last_heat_log_time = monitor_engine.last_thermal_check_time = 0.0
+        monitor_engine.last_proc_check_time = real_time() + 3600  # Surec taramasi bu testin konusu degil
+        remaining = iter(readings)
+        clock = [real_time()]
+        monitor_engine.cpu_temperature = type("SahteSensor", (), {"read": lambda self: next(remaining)})()
+        try:
+            time.time = lambda: clock[0]
+            for _ in readings:
+                clock[0] += 3.0
+                snapshot = monitor_engine.collect_all_metrics()
+        finally:
+            time.time = real_time
+            monitor_engine.cpu_temperature = real_reader
+            monitor_module.HAS_PYNVML, monitor_module.HAS_GPUTIL = real_gpu
+            monitor_engine.last_thermal_check_time = monitor_engine.last_proc_check_time = 0.0
+            monitor_engine.last_check_time = real_time()
+        found = [a["severity"] for a in storage_engine.get_recent_anomalies(20) if "ısındı" in a["title"]]
+        storage_engine.clear_anomalies()
+        return found, snapshot["thermal"]
+
+    assert heat_alerts([99.0])[0] == [], "Tek okumayla uyari verilmemeli!"
+    assert heat_alerts([78.0, 77.0, 99.0, 76.0])[0] == [], "Anlik sicrama uyari uretti!"
+    assert heat_alerts([96.0, 97.0, 96.0, 97.0])[0] == ["WARNING"], "Suren yuksek sicaklik uyari uretmedi!"
+    assert heat_alerts([101.0, 102.0, 101.0])[0] == ["CRITICAL"], "Kritik sicaklik uyari uretmedi!"
+    alerts, thermal_state = heat_alerts([96.0, 97.0, None])
+    assert thermal_state["cpu_avg_10s"] is None, "Sensor susunca eski ortalama kullanilmamali!"
+    print("   [OK] Isi uyarisi anlik sicramaya degil suren sicakliga bakiyor.")
 
     # Test 9: Surec taramasi
     print("\n[*] TEST 9: Surec taramasinin suresi...")

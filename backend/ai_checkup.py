@@ -1,8 +1,9 @@
 from backend.app_catalog import label_of
 from backend.formatting import tr_memory, tr_number
 
-TEMP_ATTENTION = 83.0
-TEMP_CRITICAL = 88.0
+# (dikkat, kritik) °C. Güncel dizüstü işlemcileri tam yükte 90 °C'nin üzerinde çalışmak üzere
+# tasarlanır ve hızlarını 95-100 °C'de kendileri düşürür; ekran kartları daha serin kalmalıdır.
+TEMP_LIMITS = {"İşlemci": (95.0, 100.0), "Ekran kartı": (83.0, 88.0)}
 
 
 class AICheckupDoctor:
@@ -76,16 +77,14 @@ class AICheckupDoctor:
                 "Windows'ta Ayarlar > Sistem > Depolama > Temizleme önerileri yolundan gereksiz dosyaları silebilirsiniz.")
 
         # --- Sıcaklık: yalnızca sensörden okunan değerler ---
-        temps = measured_temps(snapshot)
-        if temps:
-            part_name, hottest = max(temps.items(), key=lambda kv: kv[1])
-            if hottest >= TEMP_ATTENTION:
-                critical = hottest >= TEMP_CRITICAL
-                add("temp", "critical" if critical else "attention", 20 if critical else 12,
-                    f"{part_name} {'aşırı ısındı' if critical else 'ısınıyor'}",
-                    f"{part_name} sıcaklığı {tr_number(hottest, 0)} °C.",
-                    "Hava çıkışlarının açık olduğundan emin olun; sürekli böyleyse fan ve toz temizliği gerekebilir. "
-                    "Donanım kendini korumak için hızını düşürebilir.")
+        hot = overheated_part(measured_temps(snapshot))
+        if hot:
+            part_name, celsius, critical = hot
+            add("temp", "critical" if critical else "attention", 20 if critical else 12,
+                f"{part_name} {'aşırı ısındı' if critical else 'ısınıyor'}",
+                f"{'Son 10 saniyenin ortalaması' if part_name == 'İşlemci' else 'Ekran kartı sıcaklığı'} {tr_number(celsius, 0)} °C.",
+                "Hava çıkışlarının açık olduğundan emin olun; sürekli böyleyse fan ve toz temizliği gerekebilir. "
+                "Donanım kendini korumak için hızını düşürebilir.")
 
         # --- Ağ ---
         upload = snapshot.get("network", {}).get("tx_kb_s", 0.0)
@@ -105,15 +104,27 @@ class AICheckupDoctor:
 
 
 def measured_temps(snapshot):
-    """Gerçekten sensörden okunan sıcaklıklar (tahmini işlemci sıcaklığı dahil edilmez)."""
-    thermal = snapshot.get("thermal", {})
+    """
+    Uyarıya esas sıcaklıklar: ekran kartında son okuma, işlemcide son 10 saniyenin ortalaması.
+    Tahmini işlemci sıcaklığının ortalaması olmadığı için dahil edilmez.
+    """
     temps = {}
-    if thermal.get("cpu_temp_c", 0.0) > 0 and not thermal.get("cpu_estimated", False):
-        temps["İşlemci"] = thermal["cpu_temp_c"]
+    if snapshot.get("thermal", {}).get("cpu_avg_10s"):
+        temps["İşlemci"] = snapshot["thermal"]["cpu_avg_10s"]
     gpu = snapshot.get("gpu", {})
     if gpu.get("has_data") and gpu.get("temperature"):
         temps["Ekran kartı"] = float(gpu["temperature"])
     return temps
+
+
+def overheated_part(temps):
+    """Kendi sınırını en çok aşan parça: (ad, °C, kritik mi). Sınırı aşan yoksa None."""
+    over = [(celsius - TEMP_LIMITS[part][0], part, celsius) for part, celsius in temps.items()
+            if celsius >= TEMP_LIMITS[part][0]]
+    if not over:
+        return None
+    _, part, celsius = max(over)
+    return part, celsius, celsius >= TEMP_LIMITS[part][1]
 
 
 ai_doctor = AICheckupDoctor()

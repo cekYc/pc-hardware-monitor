@@ -6,7 +6,7 @@ import socket
 import threading
 from collections import deque
 from datetime import timedelta
-from backend.ai_checkup import TEMP_ATTENTION, TEMP_CRITICAL
+from backend.ai_checkup import measured_temps, overheated_part
 from backend.app_catalog import describe, label_of
 from backend.formatting import tr_duration, tr_memory, tr_number
 from backend.local_storage import storage_engine
@@ -72,7 +72,8 @@ class SystemMonitorEngine:
         self.last_bat_check_time = 0.0
 
         # Thermal (°C) & Game Autopilot states
-        self.cached_thermal = {"cpu_temp_c": 0.0, "cpu_estimated": False, "gpu_temp_c": 0.0}
+        self.cached_thermal = {"cpu_temp_c": 0.0, "cpu_avg_10s": None, "cpu_estimated": False, "gpu_temp_c": 0.0}
+        self.recent_cpu_temps = deque()
         self.last_thermal_check_time = 0.0
         self.cpu_temperature = CpuTemperatureReader()
         self.last_heat_log_time = 0.0
@@ -289,6 +290,21 @@ class SystemMonitorEngine:
             cpu_optimizer.restore_all()
         if ping_optimizer:
             ping_optimizer.restore_all()
+
+    def _average_cpu_temp(self, now, celsius):
+        """
+        Son 10 saniyenin ortalaması. İşlemci boştayken bile bir saniyeliğine 10 °C sıçrayabildiği
+        için uyarılar tek okumaya değil buna bakar; en az iki okuma yoksa None döner.
+        """
+        if not celsius:
+            self.recent_cpu_temps.clear()
+            return None
+        self.recent_cpu_temps.append((now, celsius))
+        while now - self.recent_cpu_temps[0][0] > 10.0:
+            self.recent_cpu_temps.popleft()
+        if len(self.recent_cpu_temps) < 2:
+            return None
+        return round(sum(c for _, c in self.recent_cpu_temps) / len(self.recent_cpu_temps), 1)
 
     def collect_all_metrics(self):
         now = time.time()
@@ -513,11 +529,12 @@ class SystemMonitorEngine:
             except Exception as e:
                 print(f"[MonitorEngine] Process iter error: {e}")
 
-        # --- 9. Thermal Sensor Monitor (Tiered 10s Cache - WMI / NVML / Correlation) ---
+        # --- 9. Thermal Sensor Monitor (Tiered 2.5s Cache - WMI / NVML / Correlation) ---
         thermal = self.cached_thermal
-        if now - self.last_thermal_check_time > 10.0:
+        if now - self.last_thermal_check_time > 2.5:
             self.last_thermal_check_time = now
             cpu_c = self.cpu_temperature.read() or 0.0
+            cpu_avg = self._average_cpu_temp(now, cpu_c)
             gpu_c = float(gpu_temp) if gpu_temp else 0.0
             
             # Windows/BIOS işlemci sıcaklığını vermiyorsa (özellikle dizüstülerde ortak soğutucu nedeniyle)
@@ -528,23 +545,24 @@ class SystemMonitorEngine:
                 cpu_estimated = gpu_c > 25.0
                 cpu_c = round(max(38.0, gpu_c - 2.5 + (cpu_total * 0.15)), 1) if cpu_estimated else 0.0
 
-            max_t = max(gpu_c, 0.0 if cpu_estimated else cpu_c)
-            if max_t >= TEMP_ATTENTION:
-                part = "Ekran kartı" if max_t == gpu_c else "İşlemci"
+            self.cached_thermal = {"cpu_temp_c": cpu_c, "cpu_avg_10s": cpu_avg, "cpu_estimated": cpu_estimated, "gpu_temp_c": gpu_c}
+            thermal = self.cached_thermal
+
+            hot = overheated_part(measured_temps({
+                "thermal": thermal, "gpu": {"has_data": has_gpu_data, "temperature": gpu_temp}}))
+            if hot:
+                part, celsius, critical = hot
                 if self.tray_service_ref and (now - self.last_toast_time) > 300.0:
                     self.last_toast_time = now
-                    self.tray_service_ref.send_toast("Sıcaklık yüksek", f"{part} {tr_number(max_t, 0)} °C. Hava çıkışlarını kontrol edin.")
+                    self.tray_service_ref.send_toast("Sıcaklık yüksek", f"{part} {tr_number(celsius, 0)} °C. Hava çıkışlarını kontrol edin.")
                 if (now - self.last_heat_log_time) > 900.0:
                     self.last_heat_log_time = now
                     storage_engine.log_anomaly(
-                        "CRITICAL" if max_t >= TEMP_CRITICAL else "WARNING",
+                        "CRITICAL" if critical else "WARNING",
                         f"{part} çok ısındı",
-                        f"Sıcaklık {tr_number(max_t, 0)} °C oldu.",
+                        f"Sıcaklık {tr_number(celsius, 0)} °C oldu.",
                         "Hava çıkışlarının açık olduğundan emin olun. Sık tekrarlıyorsa fan ve toz temizliği gerekebilir."
                     )
-
-            self.cached_thermal = {"cpu_temp_c": cpu_c, "cpu_estimated": cpu_estimated, "gpu_temp_c": gpu_c}
-            thermal = self.cached_thermal
 
         # --- Automatic RAM Cleaner Check ---
         if self.auto_ram_cleaner and vmem.percent >= 82.0 and (now - getattr(self, "last_auto_clean_time", 0.0)) > 180.0:
