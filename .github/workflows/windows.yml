@@ -58,8 +58,13 @@ jobs:
           name: AIOps_System_Radar
       - env:
           GH_TOKEN: ${{ github.token }}
+        # Etiket komut satırından geldiyse sürüm burada oluşturulur; GitHub'ın sürüm
+        # sayfasından geldiyse sürüm zaten vardır, başlığı ve notları tamamlanır.
         run: |
-          gh release create "$GITHUB_REF_NAME" AIOps_System_Radar.exe \
-            --verify-tag \
-            --title "AIOps System Radar $GITHUB_REF_NAME" \
-            --notes-file "docs/surumler/$GITHUB_REF_NAME.md"
+          details=(--title "AIOps System Radar $GITHUB_REF_NAME" --notes-file "docs/surumler/$GITHUB_REF_NAME.md")
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" "${details[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag "${details[@]}"
+          fi
+          gh release upload "$GITHUB_REF_NAME" AIOps_System_Radar.exe --clobber
