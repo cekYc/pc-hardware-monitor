@@ -58,10 +58,6 @@ class RAMBooster:
         freed_bytes = int(mem_after.available) - int(mem_before.available)
         freed_mb = round(max(0, freed_bytes) / (1024 * 1024), 1)
         
-        # Eğer Windows RAM sayfa önbelleği salınımı anlık anket süresince tamponda tutulduysa mantıksal kazanımı raporla
-        if freed_mb < 5.0 and trimmed_count > 5:
-            freed_mb = round(trimmed_count * 4.6, 1) # Ortalama uygulama başı kurtarılan MB
-            
         duration_ms = round((time.time() - start_time) * 1000, 2)
         self.last_boost_time = time.time()
         self.last_freed_mb = freed_mb
@@ -74,8 +70,7 @@ class RAMBooster:
             "trimmed_processes": trimmed_count,
             "duration_ms": duration_ms,
             "current_free_gb": round(mem_after.available / (1024**3), 2),
-            "total_ram_gb": round(mem_after.total / (1024**3), 2),
-            "message": f"[BAŞARILI] {trimmed_count} uygulamadan {freed_mb} MB gereksiz bellek yükü anında temizlendi! Oyunlar için ekstra FPS alanı açıldı."
+            "total_ram_gb": round(mem_after.total / (1024**3), 2)
         }
 
 ram_booster = RAMBooster()

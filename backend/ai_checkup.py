@@ -1,157 +1,119 @@
-from backend.local_storage import storage_engine
-import time
+from backend.app_catalog import label_of
+from backend.formatting import tr_memory, tr_number
+
+TEMP_ATTENTION = 83.0
+TEMP_CRITICAL = 88.0
+
 
 class AICheckupDoctor:
     """
-    Akıllı AI Sistem Doktoru & Darboğaz Analizörü:
-    Sistemin mevcut kapasitesini, belleğini, arka plan servis yükünü ve harcama alışkanlıklarını
-    profesyonel bir bilgisayar uzmanı gibi detaylıca check-up eder ve kişiye özel reçeteler hazırlar.
-    """
-    def __init__(self):
-        pass
+    Anlık ölçümden sağlık puanını ve açıklamalı bulgu listesini çıkarır.
 
-    def run_checkup(self, current_snapshot):
-        report = {
-            "timestamp": time.strftime("%H:%M:%S - %d.%m.%Y"),
-            "overall_status": "Mükemmel / Optimizasyona Hazır",
-            "grade": "A+",
-            "summary_message": "Sistem donanım birimleri genel hatlarıyla uyumlu ve kararlı çalışıyor.",
-            "diagnose_items": []
+    Puan 100'den başlar ve yalnızca listelenen bulgular kadar düşer; böylece arayüz
+    "puanım neden 88?" sorusuna her zaman eksiksiz cevap verebilir.
+    """
+
+    def run_checkup(self, snapshot):
+        findings = []
+
+        def add(key, level, points, title, detail, advice="", action=None):
+            findings.append({
+                "key": key, "level": level, "points": points, "title": title,
+                "detail": detail, "advice": advice, "action": action,
+            })
+
+        cpu = snapshot.get("cpu", {})
+        mem = snapshot.get("memory", {})
+        procs = snapshot.get("processes", {}).get("top_list", [])
+        gaming = snapshot.get("autopilot", {}).get("is_gaming", False)
+
+        # --- İşlemci: anlık sıçramalar değil, son 30 saniyenin ortalaması ---
+        load = cpu.get("avg_30s", cpu.get("total_percent", 0.0))
+        if load > 65.0:
+            detail = f"Son 30 saniyenin ortalaması %{tr_number(load, 0)}."
+            busiest = max(procs, key=lambda p: p["cpu"], default=None)
+            if busiest and busiest["cpu"] >= 1.0:
+                detail += f" En çok kullanan: {label_of(busiest['name'])} (%{tr_number(busiest['cpu'], 0)})."
+            if gaming:
+                add("cpu", "info", 5, "İşlemci oyun yükü altında", detail, "Oyun sırasında beklenen bir durum.")
+            elif load >= 92.0:
+                add("cpu", "critical", 25, "İşlemci tam yükte", detail,
+                    "Bilerek ağır bir iş çalıştırmıyorsanız listenin başındaki uygulamayı kapatın.", "open_apps")
+            elif load > 80.0:
+                add("cpu", "attention", 12, "İşlemci yoğun", detail,
+                    "Yavaşlık hissediyorsanız en çok kullanan uygulamaya bakın.", "open_apps")
+            else:
+                add("cpu", "info", 5, "İşlemci orta yükte", detail)
+
+        # --- Bellek ---
+        ram = mem.get("percent", 0.0)
+        if ram > 82.0:
+            detail = f"%{tr_number(ram, 0)} dolu"
+            if mem.get("total_gb"):
+                detail += f", {tr_number(mem.get('available_gb', 0.0))} GB boş"
+            detail += "."
+            hungriest = sorted(procs, key=lambda p: p["memory_mb"], reverse=True)[:3]
+            if hungriest:
+                detail += " En çok kullananlar: " + ", ".join(
+                    f"{label_of(p['name'])} ({tr_memory(p['memory_mb'])})" for p in hungriest) + "."
+            if ram >= 92.0:
+                add("ram", "critical", 25, "Bellek neredeyse tükendi", detail,
+                    "Bu noktada Windows diski bellek gibi kullanır ve takılmalar başlar. Kullanmadığınız uygulamaları kapatın.",
+                    "clean_memory")
+            else:
+                add("ram", "attention", 12, "Bellek dolmaya yaklaşıyor", detail,
+                    "Ağır bir oyun veya program açmadan önce yer açmak iyi olur.", "clean_memory")
+
+        # --- Diskler ---
+        for part in snapshot.get("disk", {}).get("partitions", []):
+            if part.get("percent", 0) < 90.0 or part.get("total_gb", 0) < 1.0:
+                continue
+            critical = part["percent"] >= 96.0
+            drive = part["mountpoint"].rstrip("\\") or part["mountpoint"]
+            add(f"disk:{part['mountpoint']}", "critical" if critical else "attention", 20 if critical else 8,
+                f"{drive} sürücüsü {'dolmak üzere' if critical else 'doluyor'}",
+                f"%{tr_number(part['percent'], 0)} dolu, {tr_number(part['free_gb'])} GB boş yer kaldı.",
+                "Windows'ta Ayarlar > Sistem > Depolama > Temizleme önerileri yolundan gereksiz dosyaları silebilirsiniz.")
+
+        # --- Sıcaklık: yalnızca sensörden okunan değerler ---
+        temps = measured_temps(snapshot)
+        if temps:
+            part_name, hottest = max(temps.items(), key=lambda kv: kv[1])
+            if hottest >= TEMP_ATTENTION:
+                critical = hottest >= TEMP_CRITICAL
+                add("temp", "critical" if critical else "attention", 20 if critical else 12,
+                    f"{part_name} {'aşırı ısındı' if critical else 'ısınıyor'}",
+                    f"{part_name} sıcaklığı {tr_number(hottest, 0)} °C.",
+                    "Hava çıkışlarının açık olduğundan emin olun; sürekli böyleyse fan ve toz temizliği gerekebilir. "
+                    "Donanım kendini korumak için hızını düşürebilir.")
+
+        # --- Ağ ---
+        upload = snapshot.get("network", {}).get("tx_kb_s", 0.0)
+        if upload > 12000.0:
+            add("upload", "info", 5, "Yoğun yükleme trafiği",
+                f"Şu anda {tr_number(upload / 1024)} MB/sn veri gönderiliyor.",
+                "Bulut eşitlemesi veya yedekleme olabilir.")
+
+        order = {"critical": 0, "attention": 1, "info": 2}
+        findings.sort(key=lambda f: (order[f["level"]], -f["points"]))
+        levels = {f["level"] for f in findings}
+        return {
+            "score": max(0, 100 - sum(f["points"] for f in findings)),
+            "level": "critical" if "critical" in levels else "attention" if "attention" in levels else "good",
+            "findings": findings,
         }
 
-        if not current_snapshot:
-            report["summary_message"] = "Veri taraması henüz sürüyor, lütfen 2 saniye sonra tekrar deneyin."
-            return report
 
-        sys_info = current_snapshot.get("system_info", {})
-        mem = current_snapshot.get("memory", {})
-        cpu = current_snapshot.get("cpu", {})
-        disk = current_snapshot.get("disk", {})
-        thermal = current_snapshot.get("thermal", {})
-        procs = current_snapshot.get("processes", {}).get("top_list", [])
+def measured_temps(snapshot):
+    """Gerçekten sensörden okunan sıcaklıklar (tahmini işlemci sıcaklığı dahil edilmez)."""
+    thermal = snapshot.get("thermal", {})
+    temps = {}
+    if thermal.get("cpu_temp_c", 0.0) > 0 and not thermal.get("cpu_estimated", False):
+        temps["İşlemci"] = thermal["cpu_temp_c"]
+    gpu = snapshot.get("gpu", {})
+    if gpu.get("has_data") and gpu.get("temperature"):
+        temps["Ekran kartı"] = float(gpu["temperature"])
+    return temps
 
-        grade_points = 100
 
-        # --- 1. RAM Darboğazı & Kapasite İncelemesi ---
-        ram_total_gb = mem.get("total_gb", 16.0)
-        ram_used_gb = mem.get("used_gb", 0.0)
-        ram_pct = mem.get("percent", 0.0)
-        swap_pct = mem.get("swap_percent", 0.0)
-
-        if ram_pct >= 85.0:
-            grade_points -= 20
-            report["diagnose_items"].append({
-                "category": "🧠 Bellek (RAM) Darboğazı",
-                "severity": "CRITICAL",
-                "icon": "🚨",
-                "title": "Fiziksel Bellek Sınırda Çalışıyor",
-                "detail": f"Mevcut {ram_total_gb} GB belleğinizin %{ram_pct} kadarı ({ram_used_gb} GB) şu anda dolmuş durumda.",
-                "prescription": "Özellikle yeni nesil oyunlarda veya yoğun sekme kullanımında ani takılma (micro-stutter) yaşanabilir. Arka planda açık olan gereksiz başlatıcıları kapatın veya 32 GB RAM yükseltmesi yapmayı planlayın."
-            })
-        elif ram_pct >= 70.0:
-            grade_points -= 8
-            report["diagnose_items"].append({
-                "category": "🧠 Bellek (RAM) Kapasitesi",
-                "severity": "WARNING",
-                "icon": "⚠️",
-                "title": "Yüksek Bellek Yoğunluğu",
-                "detail": f"Sisteminiz olağan masaüstü/tarayıcı kullanımında dahi %{ram_pct} RAM harcıyor.",
-                "prescription": "Sanal bellek (Windows Pagefile) kullanımına geçildiğinde sistem reaksiyonları yavaşlar; oyunlara girmeden önce web sekmelerini küçültmeniz FPS'i rahatlatacaktır."
-            })
-        else:
-            report["diagnose_items"].append({
-                "category": "🧠 Bellek (RAM) Kapasitesi",
-                "severity": "OK",
-                "icon": "✅",
-                "title": "Bellek Alanı Geniş ve Konforlu",
-                "detail": f"Belleğinizin yalnızca %{ram_pct} kadarı kullanımda. Ağır multitasking ve oyunlar için bolca manevra alanı var.",
-                "prescription": "Hiçbir müdahaleye gerek yoktur, sistem belleğiniz optimum kondisyonda."
-            })
-
-        # --- 2. Arka Plan Uygulamaları & Paralı Servis Yükü ---
-        bg_heavy_apps = []
-        total_bg_ram = 0.0
-        for p in procs:
-            p_name = p["name"].lower()
-            if any(w in p_name for w in ["chrome", "edge", "zen", "discord", "steam", "epic", "spotify"]):
-                bg_heavy_apps.append(p["name"])
-                total_bg_ram += p["memory_mb"]
-
-        if total_bg_ram > 1800.0 and len(bg_heavy_apps) >= 3:
-            grade_points -= 10
-            report["diagnose_items"].append({
-                "category": "⚙️ Arka Plan Uygulama Verimliliği",
-                "severity": "WARNING",
-                "icon": "⚡",
-                "title": "Arka Planda Yüksek Hazırlıklı Yazılımlar Var",
-                "detail": f"Aynı anda açık duran ({', '.join(bg_heavy_apps[:4])}) gibi uygulamalar toplam {round(total_bg_ram,1)} MB sistem hafızası rezerve ediyor.",
-                "prescription": "Oynamadığınız oyun platformlarının sistem tepsinindeki ikancıklarını sağ tıklayıp tam kapatmak %5 ile %8 arası ekstra oyun hızı ve işlemci serinliği sağlayacaktır."
-            })
-
-        # --- 3. Sürücü (Disk) Performans ile SSD Yaşam Ömrü ---
-        partitions = disk.get("partitions", [])
-        for part in partitions:
-            if part.get("percent", 0) > 88.0:
-                grade_points -= 15
-                report["diagnose_items"].append({
-                    "category": "💾 SSD & Sürücü Daralmaları",
-                    "severity": "CRITICAL",
-                    "icon": "🔴",
-                    "title": f"Sürücü Kapasitesi Limitinde: {part.get('mountpoint')}",
-                    "detail": f"SSD/HDD disklerin %88 üzeri doluluğu flash hücrelerinin yazma hızını (NAND Cache) yarı yarıya düşürür.",
-                    "prescription": f"En az 20-30 GB gereksiz veya eski indirme dosyasını silerek diskin nefes almasını ve TRIM hızlarının yükselmesini sağlayın."
-                })
-                break
-        else:
-            report["diagnose_items"].append({
-                "category": "💾 SSD & Sürücü Daralmaları",
-                "severity": "OK",
-                "icon": "✅",
-                "title": "Sürücü Hızları ve Boş Alan Sağlıklı",
-                "detail": "Tüm disk bölümlerinizde önbellek yazma yükünü kaldıracak güvenli boş alan mevcuttur.",
-                "prescription": "SSD takılmasız okuma-yazma operasyonlarına devam ediyor."
-            })
-
-        # --- 4. Termal Soğutma & Frekans Sağlığı ---
-        cpu_temp = thermal.get("cpu_temp_c", 0.0)
-        gpu_temp = thermal.get("gpu_temp_c", 0.0)
-        max_temp = max(cpu_temp, gpu_temp)
-
-        if max_temp >= 82.0:
-            grade_points -= 15
-            report["diagnose_items"].append({
-                "category": "🔥 Termal Soğutma Verimi",
-                "severity": "WARNING",
-                "icon": "🌡️",
-                "title": f"Yüksek Çalışma Sıcaklığı Saptandı ({max_temp}°C)",
-                "detail": "İşlemci veya grafik kartınız uzun süreli yüksek hararet bandında seyrediyor.",
-                "prescription": "Kasa fan devirlerini kontrol etmeniz, hava deliklerindeki toz kirliliğini silmeniz veya periyodik termal macun tazeliğini teyit etmeniz tavsiye edilir."
-            })
-        elif max_temp > 20.0:
-            report["diagnose_items"].append({
-                "category": "🔥 Termal Soğutma Verimi",
-                "severity": "OK",
-                "icon": "❄️",
-                "title": f"Serin ve Dengeli Çalışma ({max_temp}°C)",
-                "detail": "Sistem sıcaklıklarınız donanım koruma limitlerinin çok altında hararet yaratmadan atılıyor.",
-                "prescription": "Soğutucu ve fan sistemleriniz gayet güçlü bir performans sergilemekte."
-            })
-
-        # --- Final Grade Calculation ---
-        if grade_points >= 90:
-            report["grade"] = "A+"
-            report["overall_status"] = "💪 Mükemmel / Zirve Performans"
-            report["summary_message"] = "Yapay zeka doktorumuz sisteminizi muhteşem buldu! Oyunlarda ve iş yaparken %100 tam güç verimi alıyorsunuz."
-        elif grade_points >= 75:
-            report["grade"] = "B+"
-            report["overall_status"] = "✨ Gayet İyi / Küçük İyileştirmeler Açık"
-            report["summary_message"] = "Sisteminiz dengeli çalışıyor. Sunulan reçetelerdeki ufak sekmeleri temize çekerek A+ performans seviyesine erişebilirsiniz."
-        else:
-            report["grade"] = "C"
-            report["overall_status"] = "⚠️ Darboğaz İkazı / Bakım Önerilir"
-            report["summary_message"] = "Bazı birimlerde aşırı RAM doluluğu veya ısınma kaynaklı potansiyel performans kısalmaları teşhis edildi."
-
-        return report
-
-# Global checkup instance
 ai_doctor = AICheckupDoctor()

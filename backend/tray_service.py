@@ -1,7 +1,8 @@
 import webbrowser
+from backend.formatting import tr_memory
+from backend.user_settings import user_settings
 import threading
 import os
-import sys
 
 class SystemTrayService:
     """
@@ -24,12 +25,16 @@ class SystemTrayService:
             from PIL import Image, ImageDraw
             width = 64
             height = 64
-            image = Image.new('RGB', (width, height), color=(5, 7, 15))
+            image = Image.new('RGBA', (width, height), color=(0, 0, 0, 0))
             draw = ImageDraw.Draw(image)
-            
-            # Draw glowing cyber neon circle & green shield center
-            draw.ellipse([6, 6, 58, 58], outline=(0, 242, 254), width=5)
-            draw.ellipse([18, 18, 46, 46], fill=(0, 230, 118))
+
+            # Arayüzdeki işaretin aynısı: devre kartı üzerinde altın kaplama iki lehim noktasını bağlayan yol
+            draw.rounded_rectangle([0, 0, 63, 63], radius=14, fill=(18, 40, 32))
+            gold = (217, 186, 115)
+            draw.line([(26, 38), (41, 23), (48, 23)], fill=gold, width=6, joint="curve")
+            draw.ellipse([8, 28, 36, 56], fill=gold)
+            draw.ellipse([17, 37, 27, 47], fill=(18, 40, 32))
+            draw.ellipse([41, 14, 59, 32], fill=gold)
             return image
         except Exception as e:
             print(f"[TrayService] Icon oluşturma hatası: {e}")
@@ -46,7 +51,10 @@ class SystemTrayService:
         try:
             from backend.ram_booster import ram_booster
             res = ram_booster.optimize_memory()
-            self.send_toast("RAM Hızlandırıcı Raporu", f"{res['trimmed_processes']} uygulamadan {res['freed_mb']} MB bellek boşaltıldı!")
+            if res["freed_mb"] >= 50:
+                self.send_toast("Bellek boşaltıldı", f"{tr_memory(res['freed_mb'])} yer açıldı.")
+            else:
+                self.send_toast("Boşaltılacak bellek yok", "Uygulamalar zaten yalnızca kullandıkları belleği tutuyor.")
         except Exception as e:
             print(f"[TrayService] RAM Boos hatası: {e}")
 
@@ -54,7 +62,7 @@ class SystemTrayService:
         try:
             from backend.startup_manager import startup_manager
             res = startup_manager.toggle_startup()
-            self.send_toast("Windows Açılış Ayarı", res["message"])
+            self.send_toast("Windows ile başlat", res["message"])
         except Exception as e:
             print(f"[TrayService] Startup toggle hatası: {e}")
 
@@ -69,20 +77,27 @@ class SystemTrayService:
                 print(f"[TrayService] Pencere uyandırılırken hata: {e}")
         webbrowser.open("http://localhost:5000")
 
+    def _choose_mode(self, mode):
+        user_settings.update({"mode": mode})
+        self.monitor_engine.mode_before_game = None  # Kullanıcının seçimi otopilotun önüne geçer
+        self.monitor_engine.set_mode(mode)
+
     def set_eco_mode(self, icon, item):
-        self.monitor_engine.set_mode("ECO_GAME")
+        self._choose_mode("ECO_GAME")
         print("[TrayService] ECO / Oyun Modu'na geçildi.")
-        self.send_toast("Oyun Otopilotu", "ECO Mod (Sıfır CPU/FPS Tüketim Vitesi) aktif!")
+        self.send_toast("Tasarruf modu", "Ölçümler 5 saniyede bir yapılacak.")
 
     def set_realtime_mode(self, icon, item):
-        self.monitor_engine.set_mode("REALTIME")
+        self._choose_mode("REALTIME")
         print("[TrayService] TAM CANLI Analiz Modu'na geçildi.")
-        self.send_toast("Canlı Analiz Modu", "Tam Canlı Yüksek Detay Modu aktif edildi!")
+        self.send_toast("Canlı mod", "Ölçümler 1,5 saniyede bir yapılacak.")
 
     def exit_app(self, icon, item):
         print("\n[TrayService] Kullanıcı çıkış talebi verdi, servisler ve masaüstü penceresi kapatılıyor...")
         self.allow_exit = True
         self.is_running = False
+        # Oyun sırasında çıkılırsa duraklatılmış uygulamalar donmuş kalmasın
+        self.monitor_engine.release_optimizers()
         if self.window:
             try:
                 self.window.destroy()
@@ -105,17 +120,17 @@ class SystemTrayService:
                 return
 
             menu = pystray.Menu(
-                item('🛡️ AIOps Canlı Panelini Aç', self.open_dashboard, default=True),
-                item('🚀 Tek-Tık RAM & Oyun Hızlandır', self.trigger_ram_booster),
-                item('⚡ Windows Açılışta Çalıştır (Aç/Kapat)', self.toggle_startup_menu),
+                item('Paneli aç', self.open_dashboard, default=True),
+                item('Belleği boşalt', self.trigger_ram_booster),
+                item('Windows ile başlat (aç/kapat)', self.toggle_startup_menu),
                 pystray.Menu.SEPARATOR,
-                item('🎮 ECO / Oyun Moduna Geç (%0 CPU)', self.set_eco_mode),
-                item('⚡ Tam Canlı Analiz Moduna Geç', self.set_realtime_mode),
+                item('Tasarruf modu (5 sn)', self.set_eco_mode),
+                item('Canlı mod (1,5 sn)', self.set_realtime_mode),
                 pystray.Menu.SEPARATOR,
-                item('❌ Tamamen Kapat ve Çık', self.exit_app)
+                item('Çık', self.exit_app)
             )
 
-            self.icon = pystray.Icon("AIOps_System_Radar", image, "AIOps Sistem Radarı & Oyun Otopilotu", menu=menu)
+            self.icon = pystray.Icon("AIOps_System_Radar", image, "AIOps System Radar", menu=menu)
             self.is_running = True
             print("[*] [System Tray] Sağ alt saatin yanına kalkan ikonu yerleştirildi!")
             self.icon.run()

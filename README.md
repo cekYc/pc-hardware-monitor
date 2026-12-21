@@ -1,94 +1,90 @@
-# 🚀 AIOps System Radar // Akıllı Sistem Radarı & Oyun Otopilotu (v5.0)
+# AIOps System Radar
 
-![Version](https://img.shields.io/badge/sürüm-v5.0-00e5ff?style=for-the-badge&logo=appveyor)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-ff007f?style=for-the-badge&logo=windows)
-![CPU Impact](https://img.shields.io/badge/oyun%20etkisi-%250.1%20CPU%20(Sıfır%20FPS%20Kayıp)-00e676?style=for-the-badge&logo=amd)
-![License](https://img.shields.io/badge/lisans-MIT-9d4edd?style=for-the-badge)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-1c4a38?style=flat-square)
+![License](https://img.shields.io/badge/lisans-MIT-1c4a38?style=flat-square)
+
+**Bilgisayarınız yavaşladığında "ne oldu, kim yaptı, ne yapmalıyım?" sorularını tek ekranda yanıtlayan Windows uygulaması.**
 
 <p align="center">
-  <img src="yeni_hali.png" alt="AIOps System Radar v5.0 Arayüzü" width="100%">
+  <img src="yeni_hali.png" alt="Genel bakış: durum cümlesi, sağlık puanı ve ortak zaman çizelgesi" width="100%">
 </p>
 
-**AIOps System Radar**, bilgisayarınızın donanım performansını saniyeler içinde analiz eden, oyunlara **%0 FPS** ve **%0.1 CPU** etki güvencesiyle eşlik eden, tek tıkla **RAM temizliği** yapıp **Yapay Zeka (AI) arıza ve darboğaz teşhisi** sunan yeni nesil otonom bir masaüstü koruma ve sistem takip süitidir!
+Kurulum gerektirmez, hesap istemez, internete veri göndermez. Tek bir `.exe` dosyasıdır; kapatınca saatin yanındaki simgesinde çalışmaya devam eder.
 
-Kuruluma gerek duyulmaksızın taşınabilir (**Portable .EXE**) olarak çalışır. Harici bir web tarayıcısına gereksinim duymaz; yerleşik **Windows WebView2** penceresinde siber-oyuncu esintili büyüleyici arayüzüyle açılır ve arka planda sağ alt saatin yanındaki sistem tepsisine (System Tray) oturur.
+## Ne işe yarar?
 
----
+### Yavaşlamanın suçlusunu gösterir
+İşlemci, ekran kartı, bellek, disk ve ağ aynı zaman ekseninde alt alta durur. Grafikte bir ana geldiğinizde o saniyede işlemciyi en çok hangi uygulamanın kullandığı yazar. Son 5 dakikaya, 1 saate veya 24 saate bakabilirsiniz; yani takılma geçtikten sonra da nedenini bulursunuz.
 
-## 💎 v5.0 ile Öne Çıkan Devrimsel Özellikler
+### Durumu düz cümleyle söyler
+"Bellek dolmaya yaklaşıyor", "C: sürücüsü doluyor". Her konunun yanında ne yapabileceğiniz ve sağlık puanını kaç puan düşürdüğü yazar. Puan yalnızca listede gördükleriniz kadar düşer.
 
-### 1. ⚙️ CPU Turbo & Ping Optimizatörü (Game Booster Süiti)
-- **CPU Yüksek Öncelik:** Oyun saptandığında otomatik olarak işlemi `HIGH_PRIORITY_CLASS` seviyesine alır, arkadaki Discord/Edge/Chrome gibi programları `IDLE` moduna çeker. 
-- **Ağ/Ping Koruması:** Oyun sırasında bant genişliği tüketen gereksiz Windows servislerini ve programlarını dondurur (Suspend) ve `ipconfig /flushdns` uygulayarak anlık ping zıplamalarını önler.
+<p align="center">
+  <img src="docs/uyarilar.png" alt="Açık temada iki uyarı: bellek dolmaya yaklaşıyor, C sürücüsü doluyor" width="100%">
+</p>
 
-### 2. 🧹 VRAM Süpürgesi & Akıllı Arayüz
-- **GPU Bellek Alanı Açma:** Özel geliştirilmiş Modal ekranı sayesinde arka planda ekran kartını sömüren (donanım hızlandırmalı) işlemleri anında tespit edip listeler. Kullanıcının onayıyla (tek tıkla) işaretli süreçleri anında kapatır ve VRAM'i tamamen oyuna bırakır.
+### `svchost.exe` yerine "Windows hizmetleri" yazar
+Uygulamalar tanıdığınız adlarıyla ve ne işe yaradıklarıyla listelenir. Kapatılması Windows'u bozacak olanlar korunur, diğerleri tek düğmeyle kapanır.
 
-### 3. 🛡️ UAC Yönetici Modu Entegrasyonu
-- Uygulama, yeni donanım öncelik kontrollerini (Suspend/Kill/Priority) kusursuz işletebilmek adına `IsUserAnAdmin` doğrulaması yapar ve eksikse kendini `runas` mekanizması ile **Yönetici yetkisiyle** yeniden başlatarak yetki engellerini yok eder.
+### Oyuna yer açar, bitince geri verir
+Oyun otopilotu bilinen oyunları kendiliğinden tanır; tanımadıklarını siz eklersiniz. İsterseniz oyunun işlemci önceliğini yükseltir ve OneDrive gibi eşitleme programlarını duraklatır. Oyun kapanınca hepsi eski haline döner; süre ve en yüksek sıcaklıklar oyun geçmişine yazılır.
 
-### 4. 🎮 Akıllı Oyun Otopilotu & Kilit Anahtarı (Auto Game Detection)
-- **Sıfır Müdahale ile Otomatik Yük Atma:** Arka planda bilinen oyun motorlarını (Steam, Epic Games, Unreal, Riot, Valorant, CS2, Cyberpunk 2077 vb.) veya tam ekran yüksek GPU uygulamalarını anında saptar.
-- **Eco / Oyun Modu:** Oyun açıldığı saniye tarama aralığını genleştirerek **oyunlarınıza %0 işlemci yükü ve maksimum FPS** sunmak için kendini minimum güç konumuna çeker.
+<p align="center">
+  <img src="docs/oyun.png" alt="Oyun sayfası: otopilot ayarları, oyundan önce kapatılabilecek uygulamalar ve oyun geçmişi" width="100%">
+</p>
 
-### 5. 🚀 Akıllı RAM Hızlandırıcı & Otomatik Temizleyici (`EmptyWorkingSet`)
-- **Native Win32 Trimmer:** Bilgisayarınızın hızlı sistem önbelleğine (Cache / Pagefile) asla zarar vermeden; tarayıcı sekme yığınlarını, arka plan uygulamalarını ve açık process çalışma kümelerini (Working Set) **tek tıkla milisaniyeler içinde süper temizler** (Ortalama **500 MB ile 2.5 GB** arasında anlık yer açılır!).
-- **⚡ Oto-Temizleyici Switch:** Arka planda bellek kullanımınız **%82 üstüne çıkarsa** akıllı motor devreye girerek siz hiç oyunu bozmadan sessizce belleğinizi boşaltır!
+### Kendi yükünü de gösterir
+System Radar'ın o anda ne kadar işlemci ve bellek kullandığı kenar çubuğunda sürekli yazar.
 
-### 6. 🤖 AI Check-up, Çapraz Hararet Algılama & Seyir Defteri
-- Hararet (Thermal Throttling) riski, RAM daralaması, anormal CPU tüketen iplikler anlık olarak taranır ve profesyonel medikal reçeteler üretilir.
-- **📖 Seyir Defteri:** Oyundan çıktığınızda veya günün sonunda oyun sürenizi, ulaşılan **Max GPU & CPU sıcağını**, **Max RAM kullanım oranını** ve karne notunuzu kalıcı bir rapor halinde sergiler.
+<sub>Ekran görüntülerindeki değerler örnek veridir.</sub>
 
-### 7. ⚡ Windows Açılışında Sessiz Nöbet & Kişiselleştirilebilir Temalar
-- Kayıt defterine zararsız bir katman ekleyerek tek tuşla **Windows ile Başla** seçeneğini etkinleştirmenizi sağlar. Bilgisayar ilk açıldığında doğrudan saatinizin yanına **System Tray İkonu** olarak gizlenip sessiz nöbete başlar.
-- Siber mavi (Cyberpunk), Matrix yeşili (Hacker), Retrowave pembesi ve Magma turuncusu temaları destekler.
+## Diğer özellikler
 
----
+- **Belleği boşalt:** Uygulamaların elinde tutup kullanmadığı belleği geri alır (`EmptyWorkingSet`) ve gerçekten ne kadar yer açıldığını yazar. İsterseniz kullanım %82'yi geçince kendiliğinden çalışır.
+- **Raporu kopyala:** Donanım ve durum özetini foruma veya destek mesajına yapıştırılacak metin olarak panoya alır.
+- **Günlük:** Siz bakmıyorken olan uyarıları tarihiyle saklar.
+- **Görünüm:** Açık, koyu veya Windows ile aynı.
+- **Klavye:** `1`-`5` sayfalar arasında geçer, `/` uygulama arar, zaman çizelgesinde ok tuşları geçmişte gezinir.
 
-## 🛠️ Nasıl Çalıştırılır ve Kurulur?
+## Bilmeniz gerekenler
 
-### ⭐ Yöntem 1: Tek-Tık Taşınabilir Uygulama (.EXE) ile (Önerilen)
-Hiçbir kodlama veya Python kurulumuna ihtiyacınız yoktur. GitHub üzerindeki **[Releases (Sürümler)](https://github.com/cekYc/real_time_iot_dashboard/releases)** sayfasından son derlenen çalıştırılabilir dosyamızı hemen indirebilirsiniz:
-👉 **`AIOps_System_Radar.exe`** (v5.0) indirip direkt çalıştırın!
+- Ekran kartı kullanımı ve sıcaklığı şimdilik yalnızca **NVIDIA** kartlarda okunur.
+- Birçok bilgisayar işlemci sıcaklığını Windows'a vermez. Bu durumda ekran kartından yaklaşık bir değer hesaplanır, "tahmini" olarak işaretlenir ve uyarı üretmek için kullanılmaz.
+- Uygulama kapatma ve öncelik değiştirme için **yönetici izni** ister.
+- Panel yalnızca kendi bilgisayarınızdan açılır (`127.0.0.1`), ağdaki diğer cihazlara kapalıdır.
 
----
+## Kurulum
 
-### 💻 Yöntem 2: Kaynak Koddan Geliştirme (Python Ortamı İçin)
-Projeyi kod katmanında indirmek ve kendiniz test edip modifiye etmek isterseniz:
+### Hazır uygulama
+[Releases](https://github.com/cekYc/pc-hardware-monitor/releases) sayfasından `AIOps_System_Radar.exe` dosyasını indirip çalıştırın.
 
-1. **Depoyu Bilgisayarınıza Çekin:**
-   ```bash
-   git clone https://github.com/cekYc/real_time_iot_dashboard.git
-   cd real_time_iot_dashboard-main
-   ```
+### Kaynak koddan
+```bash
+git clone https://github.com/cekYc/pc-hardware-monitor.git
+cd pc-hardware-monitor
+pip install -r requirements.txt
+python start_monitor.py
+```
 
-2. **Gerekli Python Kütüphanelerini Kurun:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *(Bağımlılıklar: `flask`, `psutil`, `pystray`, `Pillow`, `pywebview`, `pythonnet`, `wmi`, `requests`)*
+Yalnızca paneli tarayıcıda açmak için `python -m backend.app` çalıştırıp `http://localhost:5000` adresine gidin. Testler için `python test_engine.py`, tek dosyalık `.exe` üretmek için `python build_exe.py`.
 
-3. **Masaüstü Ekosistemini Başlatın:**
-   ```bash
-   python start_monitor.py
-   ```
-   *Not: Tarayıcı açmadan doğrudan yerleşik Windows masaüstü ekrana taşınır! Eğer eski sistem harici tarayıcıdan test etmek isterseniz sadece `python backend/app.py` koşturabilirsiniz.*
+## Proje yapısı
 
----
-
-## 🧪 Mimari ve Bileşen Matrisi
-
-| Dosya / Bileşen Katmanı | Çalışma Prensibi & Fonksiyonel Görevi |
+| Dosya | Görevi |
 | :--- | :--- |
-| `start_monitor.py` | Ana masaüstü ateşleyici. WebView2 entegresi ile uygulamayı UAC (Yönetici) olarak açar ve Tray servisiyle köprü kurar. |
-| `backend/monitor_engine.py` | Mikrosaniyelik WMI ve psutil tarayıcı matrisi. Autopilot, sıcaklık radarı ve oto-RAM döngüsünü yönetir. |
-| `backend/cpu_optimizer.py` | Oyunlarda FPS artışı için işlemci işlemlerini High/Idle önceliklerine akıllıca dağıtır. |
-| `backend/ping_optimizer.py` | Oyun esnasında ağ sömüren süreçleri tespit edip dondurur ve DNS sıfırlaması ile lag/gecikmeyi çözer. |
-| `backend/ram_booster.py` | Win32 `EmptyWorkingSet` çağrıları ile gereksiz RAM sayfalarını saniyeler içinde sıfırlar. |
-| `backend/ai_checkup.py` | Sistem üzerindeki darboğazları ve şüpheli operasyonları irdeleyen yapay zeka analizörü. |
-| `backend/startup_manager.py` | Sessiz Windows Başlangıç konfigürasyon katmanı (`HKCU\...\Run`). |
-| `backend/tray_service.py` | Sağ alt saatin yanında yaşayan arka plan servis kontrolcüsü (`pystray`). |
-| `build_exe.py` | Tüm projenin `pywebview` ve kütüphane bağlarıyla tek dosyalık `.exe` haline derlenmesini sağlayan PyInstaller aracı. |
+| `start_monitor.py` | Yönetici izniyle açılır, pencereyi ve sistem tepsisi simgesini başlatır. |
+| `backend/monitor_engine.py` | Ölçümleri toplar, oyunları algılar, otopilotu yönetir. |
+| `backend/ai_checkup.py` | Ölçümden sağlık puanını ve bulguları çıkarır. Bütün eşikler buradadır. |
+| `backend/anomaly_detector.py` | Kayda değer olayları günlüğe yazar. |
+| `backend/app_catalog.py` | Uygulama adları, açıklamaları ve korunan süreçler. |
+| `backend/local_storage.py` | Son dakikaları bellekte, 24 saatlik geçmişi SQLite'ta tutar. |
+| `backend/user_settings.py` | Tercihleri saklar. |
+| `backend/cpu_optimizer.py`, `ping_optimizer.py`, `ram_booster.py` | Oyun önceliği, arka plan duraklatma ve bellek boşaltma. |
+| `backend/app.py` | Arayüzün kullandığı yerel API. |
+| `static/js/timeline.js` | Zaman çizelgesi ve grafik kuralları. |
+| `static/js/views/` | Sayfalar: genel bakış, uygulamalar, oyun, günlük, ayarlar. |
+
+Arayüzün derleme adımı yoktur ve dışarıdan hiçbir dosya yüklemez. Yazı tipi [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font License ile dağıtılır (`static/fonts/OFL.txt`).
 
 ---
 

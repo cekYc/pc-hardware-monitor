@@ -14,3 +14,6 @@ env/
 .idea/
 .vscode/
 *.log
+
+backend/settings.json
+backend/settings.json.tmp

@@ -1,7 +1,10 @@
 import time
 import sys
 import os
-import pprint
+import tempfile
+
+# Testler gerçek geçmişe ve ayarlara dokunmasın (backend modüllerinden önce ayarlanmalı)
+os.environ["SYSTEM_RADAR_DATA_DIR"] = tempfile.mkdtemp(prefix="system_radar_test_")
 
 # Secure stdout encoding for Windows terminals
 try:
@@ -35,6 +38,7 @@ def run_tests():
     assert 'processes' in snapshot and len(snapshot['processes']['top_list']) > 0, "Yazilim listesi okunamadi!"
     
     print(f"   [OK] Tarama Basarili! (Sure: {duration_ms} ms - Guvence: Ultra-hafif calisma!)")
+    assert snapshot['disk']['partitions'], "Disk bolumleri okunamadi!"
     print(f"   [INFO] OS Kunyesi: {snapshot['system_info']['os_name']} | Islemci: {snapshot['system_info']['cpu_model']}")
     print(f"   [INFO] RAM Yuku: %{snapshot['memory']['percent']} ({snapshot['memory']['used_gb']}/{snapshot['memory']['total_gb']} GB)")
     print(f"   [INFO] Saptanan Acik Uygulama Sayisi: {snapshot['processes']['total_count']} (Toplam Thread: {snapshot['processes']['total_threads']})")
@@ -105,6 +109,36 @@ def run_tests():
     
     startup_state = startup_manager.is_startup_enabled()
     print(f"   [OK] Windows Baslangıç Otomatik Kurulum Motoru Devrede (Mevcut Durum: {'Açık' if startup_state else 'Kapalı'})")
+
+    # Test 6: Saglik puani yalnizca listelenen bulgular kadar duser
+    print("\n[*] TEST 6: Saglik puani ve bulgular birbiriyle tutarli mi...")
+    from backend.ai_checkup import ai_doctor
+    report = ai_doctor.run_checkup(fake_snapshot)
+    assert report['score'] == 100 - sum(f['points'] for f in report['findings']), "Puan bulgularla uyusmuyor!"
+    assert report['level'] == 'critical', "Tukenen kaynaklar kritik sayilmadi!"
+    estimated = ai_doctor.run_checkup({'thermal': {'cpu_temp_c': 97.0, 'cpu_estimated': True}})
+    assert estimated['score'] == 100, "Tahmini sicaklik uyari uretmemeli!"
+    print("   [OK] Puan aciklanabilir, tahmini sicaklik uyari uretmiyor.")
+
+    # Test 7: Arayuzun kullandigi API
+    print("\n[*] TEST 7: Arayuz API'si...")
+    from backend.app import app
+    client = app.test_client()
+    assert client.get('/').status_code == 200
+    assert client.get('/api/state').json['points'] is not None
+    assert client.get('/api/history?range=1h').status_code == 200
+    assert client.get('/api/history?range=9y').status_code == 400
+    assert client.post('/api/settings', json={'theme': 'light', 'cpu_turbo': False}).json['theme'] == 'light'
+    assert client.post('/api/settings', json={'bilinmeyen': 1}).status_code == 400
+    assert client.post('/api/settings', json={'autopilot': 'evet'}).status_code == 400
+    assert client.post('/api/apps/close', json={'names': ['explorer.exe', 'svchost.exe']}).json == {'closed': [], 'failed': []}, \
+        "Korunan Windows surecleri kapatilabiliyor!"
+    assert client.post('/api/events/test', data='x=1').status_code == 415, "Baska bir siteden istek kabul edildi!"
+    assert client.get('/api/state', headers={'Host': 'ornek.com'}).status_code == 403, "Yabanci adresten istek kabul edildi!"
+    client.post('/api/events/test', json={})
+    assert client.get('/api/events').json['events'][0]['title'] == 'Deneme uyarısı'
+    assert client.delete('/api/events', json={}).json['events'] == []
+    print("   [OK] Ayarlar, gunluk ve koruma kurallari calisiyor.")
 
     print("="*65)
     print(" [SUCCESS] TUM DOGRULAMA TESTLERI %100 BASARIYLA GECILDI! SYSTEM READY")

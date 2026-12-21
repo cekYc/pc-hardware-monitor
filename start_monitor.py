@@ -25,7 +25,7 @@ from backend.tray_service import SystemTrayService
 
 def run_flask_server():
     try:
-        app.run(debug=False, host='0.0.0.0', port=5000, threaded=True, use_reloader=False)
+        app.run(debug=False, host='127.0.0.1', port=5000, threaded=True, use_reloader=False)
     except Exception as e:
         print(f"[Flask] Sunucu başlatım hatası: {e}")
 
@@ -70,12 +70,12 @@ if __name__ == '__main__':
         url = "http://localhost:5000"
         
         window = webview.create_window(
-            "AIOps System Radar & AI Doctor",
+            "AIOps System Radar",
             url,
             width=1360,
             height=880,
             min_size=(1024, 720),
-            background_color="#05070f"
+            background_color="#10231c"
         )
         tray_service.set_window_ref(window)
         
@@ -102,6 +102,7 @@ if __name__ == '__main__':
             while True:
                 time.sleep(1)
         except KeyboardInterrupt:
+            monitor_engine.release_optimizers()
             monitor_engine.stop()
             sys.exit(0)
 

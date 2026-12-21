@@ -47,6 +47,8 @@ def build_application():
         '--hidden-import=backend.tray_service',
         '--hidden-import=backend.ram_booster',
         '--hidden-import=backend.startup_manager',
+        '--hidden-import=backend.cpu_optimizer',
+        '--hidden-import=backend.ping_optimizer',
         '--clean',
         '--noconfirm',
     ]

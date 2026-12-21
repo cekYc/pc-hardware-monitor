@@ -54,14 +54,14 @@ class StartupManager:
             return {
                 "status": "success",
                 "enabled": target,
-                "message": "Windows Başlangıçta Otomatik Çalıştır (Devrede!)" if target else "Windows Başlangıçta Otomatik Çalıştır (Kapatıldı!)"
+                "message": "Windows ile birlikte açılacak." if target else "Artık Windows ile birlikte açılmayacak."
             }
         except Exception as e:
             print(f"[StartupManager] Kayıt defteri işlem hatası: {e}")
             return {
                 "status": "error",
                 "enabled": current,
-                "message": f"Kayıt defteri yetki veya işleme hatası: {e}"
+                "message": f"Kayıt defterine yazılamadı: {e}"
             }
 
 startup_manager = StartupManager()

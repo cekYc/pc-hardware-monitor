@@ -1,20 +1,18 @@
 import psutil
 import os
-import time
+
+from backend.app_catalog import PROTECTED
 
 class CpuOptimizer:
     def __init__(self):
         self.is_enabled = False
         self.game_pid = None
         self.optimized = False
+        self.original_priorities = {}  # pid -> (süreç, değiştirmeden önceki öncelik)
         
         # Sadece bilinen oyun dışı (veya Windows kritik olmayan) process'leri düşürürüz
         # Windows kritik servislerine (System, svchost, csrss vb.) dokunmak risklidir.
-        self.critical_processes = {
-            "system", "system idle process", "smss.exe", "csrss.exe", 
-            "wininit.exe", "services.exe", "lsass.exe", "svchost.exe", 
-            "winlogon.exe", "explorer.exe", "taskmgr.exe", "dwm.exe"
-        }
+        self.critical_processes = PROTECTED | {"taskmgr.exe"}
 
     def toggle(self, state: bool):
         self.is_enabled = state
@@ -37,7 +35,9 @@ class CpuOptimizer:
                     p = psutil.Process(self.game_pid)
                     # Yüksek Öncelik atama (psutil.HIGH_PRIORITY_CLASS Windows'a özeldir)
                     try:
+                        previous = p.nice()
                         p.nice(psutil.HIGH_PRIORITY_CLASS)
+                        self.original_priorities[p.pid] = (p, previous)
                         print(f"  -> {game_process_name} (PID: {self.game_pid}) YÜKSEK önceliğe alındı.")
                     except AttributeError:
                         # Fallback for non-windows (though this is a windows app)
@@ -67,7 +67,9 @@ class CpuOptimizer:
                 p = psutil.Process(p_pid)
                 # İzin verilmeyen processlerde AccessDenied alınır (normaldir)
                 try:
+                    previous = p.nice()
                     p.nice(psutil.IDLE_PRIORITY_CLASS)
+                    self.original_priorities[p_pid] = (p, previous)
                     count_lowered += 1
                 except (psutil.AccessDenied, AttributeError):
                     continue
@@ -81,33 +83,17 @@ class CpuOptimizer:
         if not self.optimized:
             return
 
-        print("[CpuOptimizer] Oyun bitti. Tüm CPU öncelikleri normale (NORMAL) döndürülüyor...")
-        
         count_restored = 0
-        for proc in psutil.process_iter(['pid', 'name']):
+        for p, previous in self.original_priorities.values():
             try:
-                p_name = proc.info['name']
-                if not p_name:
-                    continue
-                p_name_lower = p_name.lower()
-                p_pid = proc.info['pid']
-
-                # Sadece dokunulabilir process'leri geri çevir (kritikler zaten normalde kalmıştı)
-                if p_pid == os.getpid() or p_name_lower in self.critical_processes:
-                    continue
-
-                p = psutil.Process(p_pid)
-                try:
-                    # Mevcut nice değerine bakarak düşükleri normale çek
-                    if p.nice() != psutil.NORMAL_PRIORITY_CLASS:
-                        p.nice(psutil.NORMAL_PRIORITY_CLASS)
-                        count_restored += 1
-                except (psutil.AccessDenied, AttributeError):
-                    continue
-            except (psutil.NoSuchProcess, psutil.ZombieProcess):
+                # psutil, pid başka bir sürece geçtiyse NoSuchProcess verir; yanlış sürece dokunulmaz
+                p.nice(previous)
+                count_restored += 1
+            except psutil.Error:
                 continue
-                
-        print(f"[CpuOptimizer] {count_restored} adet sürecin önceliği NORMAL seviyeye getirildi.")
+
+        print(f"[CpuOptimizer] {count_restored} sürecin önceliği eski haline getirildi.")
+        self.original_priorities.clear()
         self.optimized = False
         self.game_pid = None
 
